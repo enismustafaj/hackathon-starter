@@ -141,8 +141,10 @@ function svg(d, color, byRoom) {
   const fs = Math.max(W, H) / 120;
   const sel = room && d.rooms.find(r => r.number === room);
   let vb = `0 0 ${W + extra} ${H}`;
-  if (sel) { const [x0,y0,x1,y1] = sel.box, pad = Math.max(x1-x0, y1-y0) * 0.12;
-    vb = `${x0-pad} ${y0-pad} ${x1-x0+2*pad} ${y1-y0+2*pad}`; }
+  if (sel) { // the room with its neighbours around it: at least a third of the page, at the page's own shape
+    const [x0,y0,x1,y1] = sel.box, cx = (x0+x1)/2, cy = (y0+y1)/2;
+    const vw = Math.max((x1-x0) * 2.2, (y1-y0) * 2.2 * W / H, W / 3), vh = vw * H / W;
+    vb = `${cx-vw/2} ${cy-vh/2} ${vw} ${vh}`; }
   const out = [`<svg viewBox="${vb}" xmlns="http://www.w3.org/2000/svg" font-family="system-ui" font-size="${fs}">`,
     `<image href="data:image/png;base64,${d.page.png}" x="0" y="0" width="${W}" height="${H}"/>`];
   if (d.scope && show.rooms) { const [x0,y0,x1,y1] = d.scope;
@@ -151,9 +153,9 @@ function svg(d, color, byRoom) {
   d.rooms.forEach(r => { const [x0,y0,x1,y1] = r.box; centre[r.number] = [(x0+x1)/2, (y0+y1)/2];
     const on = room === r.number, dim = room && !on;
     if (show.rooms || on) out.push(`<rect x="${x0}" y="${y0}" width="${x1-x0}" height="${y1-y0}" fill="var(--room)" fill-opacity="${on ? .16 : dim ? .02 : .06}" stroke="var(--room)" stroke-opacity="${dim ? .2 : .7}" stroke-width="${fs/(on ? 3 : 8)}" style="cursor:pointer" onclick="pickRoom('${r.number}')"/>`); });
-  if (sel) { const sf = Math.max(sel.box[2]-sel.box[0], sel.box[3]-sel.box[1]) / 60;
+  if (sel) { const sf = +vb.split(" ")[2] / 75;
     d.symbols.filter(s => s.room === room).forEach(s => { const [x0,y0,x1,y1] = s.box, p = sf * 0.4;
-      out.push(`<rect x="${x0-p}" y="${y0-p}" width="${x1-x0+2*p}" height="${y1-y0+2*p}" fill="none" stroke="${color[s.name]}" stroke-width="${sf/4}"${s.approx ? ` stroke-dasharray="${sf} ${sf/2}"` : ""}/>`,
+      out.push(`<rect x="${x0-p}" y="${y0-p}" width="${x1-x0+2*p}" height="${y1-y0+2*p}" fill="none" stroke="${color[s.name]}" stroke-width="${sf/3}"${s.approx ? ` stroke-dasharray="${sf} ${sf/2}"` : ""}/>`,
         `<text x="${x0-p}" y="${y0-p-sf*0.3}" font-size="${sf*1.1}" font-weight="700" fill="${color[s.name]}" stroke="#fff" stroke-width="${sf/3}" paint-order="stroke">${esc(s.name)}${s.n > 1 ? " ×" + s.n : ""}${s.score != null ? " " + Math.round(s.score*100) + "%" : ""}</text>`); }); }
   if (show.syms && !sel) d.symbols.forEach(s => { const [x0,y0,x1,y1] = s.box;
     out.push(`<rect x="${x0-1}" y="${y0-1}" width="${x1-x0+2}" height="${y1-y0+2}" fill="none" stroke="${color[s.name]}" stroke-width="${fs/7}"><title>${esc(s.name)} · score ${s.score}${s.n > 1 ? " · ×" + s.n : ""} · room ${esc(s.room)}</title></rect>`); });

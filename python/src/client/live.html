@@ -27,6 +27,10 @@
                  border-radius:6px; padding:6px 8px; margin:4px 0; cursor:pointer; font:inherit; }
   .hist button.on { border-color:var(--room); }
   .toggles label { margin-right:10px; color:var(--muted); }
+  .room { border:1px solid var(--line); border-radius:6px; padding:6px 8px; margin:4px 0; cursor:pointer; }
+  .room.on { border-color:var(--room); background:color-mix(in srgb, var(--room) 10%, transparent); }
+  .room b { color:var(--room); }
+  .chip { display:inline-block; margin:2px 6px 0 0; font-size:12px; white-space:nowrap; }
   .empty { color:var(--muted); padding:40px; text-align:center; }
   .err { color:var(--lo); }
 </style>
@@ -36,9 +40,9 @@
   <h1>Blueprint Live</h1>
   <span class="muted" id="meta">waiting for a drawing…</span>
   <span class="toggles" style="margin-left:auto">
-    <label><input type="checkbox" id="tRooms" checked> rooms</label>
-    <label><input type="checkbox" id="tSyms" checked> symbols</label>
-    <label><input type="checkbox" id="tGraph" checked> graph</label>
+    <label><input type="checkbox" id="tRooms"> rooms</label>
+    <label><input type="checkbox" id="tSyms"> symbols</label>
+    <label><input type="checkbox" id="tGraph"> graph</label>
   </span>
 </header>
 <main>
@@ -46,6 +50,8 @@
   <aside>
     <h2>Counts · confidence</h2>
     <table id="counts"></table>
+    <h2>Rooms <span id="roomHint" style="text-transform:none;letter-spacing:0">· click one</span></h2>
+    <div id="rooms"></div>
     <h2>Recent drawings</h2>
     <div class="hist" id="hist"></div>
     <h2>Confidence</h2>
@@ -57,7 +63,7 @@
 </main>
 <script>
 const PALETTE = ["#e0662b","#7a4fd1","#1f9aa8","#c2398b","#5b8c1a","#b5852a","#3d63c9","#d14b4b","#2b8a62","#8a5a3b"];
-let data = [], selected = null, lastKey = "";
+let data = [], selected = null, lastKey = "", room = null;
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const confColor = c => c == null ? "#999" : c >= 0.9 ? "var(--hi)" : c >= 0.7 ? "var(--mid)" : "var(--lo)";
@@ -76,7 +82,7 @@ function render() {
   $("hist").innerHTML = data.map(d =>
     `<button class="${d.id === selected ? "on" : ""}" data-id="${esc(d.id)}">${esc(d.id)}
      <span class="muted">· ${d.error ? "error" : esc(d.source) + " · " + d.seconds + "s"}</span></button>`).join("");
-  $("hist").querySelectorAll("button").forEach(b => b.onclick = () => { selected = b.dataset.id; render(); });
+  $("hist").querySelectorAll("button").forEach(b => b.onclick = () => { selected = b.dataset.id; room = null; render(); });
   const d = data.find(x => x.id === selected);
   if (!d) return;
   $("meta").textContent = d.error ? "" : `${d.id} · ${d.source}${d.model ? " (" + d.model + ")" : ""} · ${d.seconds}s · ${d.rooms.length} rooms · ${new Date(d.at * 1000).toLocaleTimeString()}`;
@@ -86,35 +92,51 @@ function render() {
     `<tr><td><span class="dot" style="background:${color[n]}"></span>${esc(n)}</td>
      <td class="n">${d.counts[n] ?? 0}</td>
      <td class="n" style="color:${confColor(d.type_confidence[n])};width:48px">${pct(d.type_confidence[n])}</td></tr>`).join("");
-  $("stage").innerHTML = svg(d, color);
+  const byRoom = {};
+  d.edges.forEach(e => (byRoom[e.room] ??= []).push(e));
+  const roomList = d.rooms.map(r => r.number).concat(byRoom.outside ? ["outside"] : []);
+  const nameOf = Object.fromEntries(d.rooms.map(r => [r.number, r.name]));
+  $("rooms").innerHTML = roomList.map(rn => {
+    const es = (byRoom[rn] || []).sort((a, b) => d.legend.indexOf(a.name) - d.legend.indexOf(b.name));
+    const total = es.reduce((t, e) => t + e.count, 0);
+    return `<div class="room ${room === rn ? "on" : ""}" data-room="${esc(rn)}"><b>${esc(rn)}</b> ${esc(nameOf[rn] || "outside any room")}
+      <span class="muted">· ${total}</span><br>${es.map(e => `<span class="chip"><span class="dot" style="background:${color[e.name]}"></span>${e.count} ${esc(e.name)}
+      <span style="color:${confColor(e.confidence)}">${pct(e.confidence)}</span></span>`).join("") || '<span class="muted">nothing</span>'}</div>`;
+  }).join("");
+  $("rooms").querySelectorAll(".room").forEach(el => el.onclick = () => { room = room === el.dataset.room ? null : el.dataset.room; render(); });
+  $("stage").innerHTML = svg(d, color, byRoom);
 }
 
-function svg(d, color) {
-  const W = d.page.w, H = d.page.h, hubX = W + W * 0.06, extra = W * 0.28;
+function svg(d, color, byRoom) {
   const show = { rooms: $("tRooms").checked, syms: $("tSyms").checked, graph: $("tGraph").checked };
+  const W = d.page.w, H = d.page.h, hubX = W + W * 0.06, extra = show.graph ? W * 0.28 : 0;
   const fs = Math.max(W, H) / 120;
   const out = [`<svg viewBox="0 0 ${W + extra} ${H}" xmlns="http://www.w3.org/2000/svg" font-family="system-ui" font-size="${fs}">`,
     `<image href="data:image/png;base64,${d.page.png}" x="0" y="0" width="${W}" height="${H}"/>`];
-  if (d.scope) { const [x0,y0,x1,y1] = d.scope;
+  if (d.scope && show.rooms) { const [x0,y0,x1,y1] = d.scope;
     out.push(`<rect x="${x0}" y="${y0}" width="${x1-x0}" height="${y1-y0}" fill="none" stroke="#222" stroke-dasharray="${fs} ${fs/2}" stroke-width="${fs/6}"/>`); }
   const centre = {};
   d.rooms.forEach(r => { const [x0,y0,x1,y1] = r.box; centre[r.number] = [(x0+x1)/2, (y0+y1)/2];
-    if (show.rooms) out.push(`<rect x="${x0}" y="${y0}" width="${x1-x0}" height="${y1-y0}" fill="var(--room)" fill-opacity=".06" stroke="var(--room)" stroke-opacity=".5" stroke-width="${fs/8}"/>`); });
-  if (show.syms) d.symbols.forEach(s => { const [x0,y0,x1,y1] = s.box;
+    const on = room === r.number, dim = room && !on;
+    if (show.rooms || on) out.push(`<rect x="${x0}" y="${y0}" width="${x1-x0}" height="${y1-y0}" fill="var(--room)" fill-opacity="${on ? .16 : dim ? .02 : .06}" stroke="var(--room)" stroke-opacity="${dim ? .2 : .7}" stroke-width="${fs/(on ? 3 : 8)}" style="cursor:pointer" onclick="pickRoom('${r.number}')"/>`); });
+  if (show.syms) d.symbols.filter(s => !room || s.room === room).forEach(s => { const [x0,y0,x1,y1] = s.box;
     out.push(`<rect x="${x0-1}" y="${y0-1}" width="${x1-x0+2}" height="${y1-y0+2}" fill="none" stroke="${color[s.name]}" stroke-width="${fs/7}"><title>${esc(s.name)} · score ${s.score}${s.n > 1 ? " · ×" + s.n : ""} · room ${esc(s.room)}</title></rect>`); });
   if (show.graph) {
     const hubs = {}; const step = H / (d.legend.length + 1);
     d.legend.forEach((n, i) => hubs[n] = [hubX, step * (i + 1)]);
     const maxN = Math.max(1, ...d.edges.map(e => e.count));
-    d.edges.forEach(e => {
+    d.edges.filter(e => !room || e.room === room).forEach(e => {
       const a = centre[e.room] || [W * 0.98, H * 0.98], b = hubs[e.name]; if (!b) return;
       const w = fs / 6 + (fs * 0.9) * e.count / maxN, mx = (a[0] + b[0]) / 2;
       out.push(`<path d="M${a[0]},${a[1]} C${mx},${a[1]} ${mx},${b[1]} ${b[0]},${b[1]}" fill="none" stroke="${confColor(e.confidence)}" stroke-opacity=".55" stroke-width="${w}"><title>${esc(e.room)} → ${esc(e.name)}: ${e.count} · confidence ${pct(e.confidence)} (mean ${pct(e.mean_confidence)})</title></path>`);
-      const lx = a[0] + (b[0] - a[0]) * 0.18, ly = a[1] + (b[1] - a[1]) * 0.05;
-      out.push(`<text x="${lx}" y="${ly}" font-size="${fs*0.8}" fill="${confColor(e.confidence)}" stroke="#fff" stroke-width="${fs/5}" paint-order="stroke">${e.count}·${pct(e.confidence)}</text>`);
     });
-    d.rooms.forEach(r => { const c = centre[r.number];
-      out.push(`<circle cx="${c[0]}" cy="${c[1]}" r="${fs*0.7}" fill="var(--room)"/><text x="${c[0]+fs}" y="${c[1]+fs*0.35}" fill="var(--room)" stroke="#fff" stroke-width="${fs/5}" paint-order="stroke" font-weight="600">${esc(r.number)} ${esc(r.name)}</text>`); });
+    d.rooms.forEach(r => { const c = centre[r.number]; if (room && room !== r.number) return;
+      out.push(`<circle cx="${c[0]}" cy="${c[1]}" r="${fs*0.7}" fill="var(--room)"/>`);
+      // the room's own counts, written inside it
+      const [x0,y0,x1,y1] = r.box, es = (byRoom[r.number] || []).sort((a, b) => d.legend.indexOf(a.name) - d.legend.indexOf(b.name));
+      const lh = Math.min(fs * 1.15, (y1 - y0 - fs * 1.6) / Math.max(1, es.length + 1)), f = lh * 0.85;
+      out.push(`<text x="${x0+fs*0.5}" y="${y0+lh*1.2}" font-size="${f*1.05}" font-weight="700" fill="var(--room)" stroke="#fff" stroke-width="${f/4}" paint-order="stroke">${esc(r.number)} ${esc(r.name)}</text>`);
+      es.forEach((e, i) => out.push(`<text x="${x0+fs*0.5}" y="${y0+lh*(i+2.2)}" font-size="${f}" stroke="#fff" stroke-width="${f/4}" paint-order="stroke"><tspan fill="${color[e.name]}" font-weight="700">${e.count} ${esc(e.name)}</tspan> <tspan fill="${confColor(e.confidence)}">${pct(e.confidence)}</tspan></text>`)); });
     d.legend.forEach(n => { const [x,y] = hubs[n];
       out.push(`<circle cx="${x}" cy="${y}" r="${fs*1.1}" fill="${color[n]}" stroke="${confColor(d.type_confidence[n])}" stroke-width="${fs/3}"/>`,
         `<text x="${x+fs*1.6}" y="${y+fs*0.35}" fill="#222" font-weight="600">${esc(n)} ${d.counts[n] ?? 0}</text>`,
@@ -122,6 +144,7 @@ function svg(d, color) {
   }
   out.push("</svg>"); return out.join("");
 }
+function pickRoom(rn) { room = room === rn ? null : rn; render(); }
 ["tRooms","tSyms","tGraph"].forEach(id => $(id).onchange = render);
 poll(); setInterval(poll, 2000);
 </script>

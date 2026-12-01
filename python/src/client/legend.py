@@ -90,17 +90,18 @@ def _text_layer_lines(page: pymupdf.Page) -> list[TextLine]:
     return out
 
 
-def _ocr_lines(page: pymupdf.Page) -> list[TextLine]:
+def _ocr_lines(page: pymupdf.Page, clip: Box | None = None, zoom: float = RENDER_ZOOM) -> list[TextLine]:
     from ocrmac import ocrmac  # macOS Vision; imported here so other platforms can still use the text-layer path
     from PIL import Image
 
-    pix = page.get_pixmap(matrix=pymupdf.Matrix(RENDER_ZOOM, RENDER_ZOOM))
+    rect = pymupdf.Rect(clip) & page.rect if clip else page.rect
+    pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), clip=rect)
     image = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
     found = ocrmac.OCR(image, recognition_level="accurate", language_preference=["en-US"]).recognize()
-    w, h = page.rect.width, page.rect.height
+    x0, y0, w, h = rect.x0, rect.y0, rect.width, rect.height
     # Vision boxes are normalized with the origin at the bottom left
     return [
-        TextLine(text.strip(), (x * w, (1 - y - bh) * h, (x + bw) * w, (1 - y) * h))
+        TextLine(text.strip(), (x0 + x * w, y0 + (1 - y - bh) * h, x0 + (x + bw) * w, y0 + (1 - y) * h))
         for text, _, (x, y, bw, bh) in found
     ]
 

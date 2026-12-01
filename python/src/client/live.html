@@ -30,7 +30,7 @@
   .room { border:1px solid var(--line); border-radius:6px; padding:6px 8px; margin:4px 0; cursor:pointer; }
   .room.on { border-color:var(--room); background:color-mix(in srgb, var(--room) 10%, transparent); }
   .room b { color:var(--room); }
-  .room.out { opacity:.55; border-style:dashed; }
+  .room.out { border-style:dashed; }
   .chip { display:inline-block; margin:2px 6px 0 0; font-size:12px; white-space:nowrap; }
   .bar { height:8px; border-radius:4px; background:var(--room); margin:2px 0 6px; }
   .trow { display:flex; justify-content:space-between; gap:8px; font-size:13px; }
@@ -78,7 +78,7 @@ async function poll() {
   try {
     const r = await fetch("/live/state"); data = (await r.json()).drawings || [];
     if (!selected || !data.find(d => d.id === selected)) selected = data[0]?.id ?? null;
-    const key = data.map(d => d.id + d.at + d.symbols?.length).join() + selected + room;
+    const key = data.map(d => d.id + d.at + d.symbols?.length + !!d.outside).join() + selected + room;
     if (key !== lastKey) { lastKey = key; render(); }
   } catch (e) { $("meta").textContent = "server not reachable"; }
 }
@@ -117,14 +117,22 @@ function render() {
   $("rooms").innerHTML = roomList.map(rn => {
     const es = (byRoom[rn] || []).sort((a, b) => d.legend.indexOf(a.name) - d.legend.indexOf(b.name));
     const total = es.reduce((t, e) => t + e.count, 0);
-    if (outOfScope.has(rn)) return `<div class="room out" data-room="${esc(rn)}"><b>${esc(rn)}</b> ${esc(nameOf[rn])}<br>
-      <span class="muted">outside the SCOPE frame: not counted, by the rules</span></div>`;
+    if (outOfScope.has(rn)) {
+      const o = (d.outside || {})[rn];
+      const chips = !o ? '<span class="muted">counting…</span>'
+        : Object.entries(o.counts).filter(([, n]) => n).map(([n, c]) => `<span class="chip"><span class="dot" style="background:${color[n]}"></span>${c} ${esc(n)}
+          <span style="color:${confColor(o.confidence[n])}">${pct(o.confidence[n])}</span></span>`).join("") || '<span class="muted">nothing</span>';
+      const tot = o ? Object.values(o.counts).reduce((a, b) => a + b, 0) : "";
+      return `<div class="room out ${room === rn ? "on" : ""}" data-room="${esc(rn)}"><b>${esc(rn)}</b> ${esc(nameOf[rn])} <span class="muted">· ${tot} · outside SCOPE, not in the answer</span><br>${chips}</div>`;
+    }
     return `<div class="room ${room === rn ? "on" : ""}" data-room="${esc(rn)}"><b>${esc(rn)}</b> ${esc(nameOf[rn] || "outside any room")}
       <span class="muted">· ${total}</span><br>${es.map(e => `<span class="chip"><span class="dot" style="background:${color[e.name]}"></span>${e.count} ${esc(e.name)}
       <span style="color:${confColor(e.confidence)}">${pct(e.confidence)}</span></span>`).join("") || '<span class="muted">nothing</span>'}</div>`;
   }).join("");
-  $("rooms").querySelectorAll(".room:not(.out)").forEach(el => el.onclick = () => pickRoom(el.dataset.room));
+  $("rooms").querySelectorAll(".room").forEach(el => el.onclick = () => pickRoom(el.dataset.room));
   $("stage").innerHTML = svg(d, color, byRoom);
+  if (outOfScope.size && !d.outside && !d._asked) { d._asked = true;
+    fetch(`/live/outside?id=${encodeURIComponent(d.id)}`).then(r => r.json()).then(o => { d.outside = o; lastKey = ""; render(); }); }
 }
 
 function svg(d, color, byRoom) {

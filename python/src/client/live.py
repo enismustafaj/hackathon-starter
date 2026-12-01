@@ -59,7 +59,7 @@ def _snapshot(
     request_id: str, pdf: bytes, legend: Legend, counts: dict[str, int], seconds: float, detail: dict
 ) -> dict:
     page = pymupdf.open(stream=pdf, filetype="pdf")[0]
-    png = page.get_pixmap(matrix=pymupdf.Matrix(VIEW_ZOOM, VIEW_ZOOM)).tobytes("png")
+    png = page.get_pixmap(matrix=pymupdf.Matrix(VIEW_ZOOM, VIEW_ZOOM), colorspace=pymupdf.csGRAY).tobytes("png")
 
     sheet = detail.get("sheet")
     if sheet is None:  # vector path: rooms weren't needed to count, find them now for the view
@@ -74,6 +74,15 @@ def _snapshot(
             x0, y0, x1, y1 = r.box
             c = pymupdf.Rect(x0 - PAD_PT, y0 - PAD_PT, x1 + PAD_PT, y1 + PAD_PT) & page.rect
             _crops[(request_id, r.number)] = (crop, (c.x0, c.y0, c.x1, c.y1), sheet.legend_png, legend.names)
+        from client.chunks import _room_png
+
+        inside = {r.number for r, _ in sheet.rooms}
+        for r in plan.rooms:  # rooms outside the scope frame: rendered too, counted only for the view
+            if r.number not in inside:
+                x0, y0, x1, y1 = r.box
+                c = pymupdf.Rect(x0 - PAD_PT, y0 - PAD_PT, x1 + PAD_PT, y1 + PAD_PT) & page.rect
+                crop = _room_png(page, plan, r, scope=False)
+                _crops[(request_id, r.number)] = (crop, (c.x0, c.y0, c.x1, c.y1), sheet.legend_png, legend.names)
     rooms = [
         {
             "number": r.number,
@@ -191,3 +200,43 @@ async def boxes(request_id: str, room: str) -> list[dict[str, Any]]:
     with _lock:
         snap["symbols"] = [s for s in snap["symbols"] if s["room"] != room] + out
     return out
+
+
+async def outside(request_id: str) -> dict[str, dict[str, Any]]:
+    """Counts for the rooms outside the scope frame, for the view only: the answer keeps to the frame, as the rules say."""
+    import asyncio
+
+    from client.counters.vision import PROMPT, _image, _parse
+    from client.llm import anthropic
+
+    with _lock:
+        snap = next((d for d in _history if d.get("id") == request_id), None)
+    if snap is None:
+        return {}
+    if "outside" in snap:
+        return snap["outside"]
+    todo = [r["number"] for r in snap["rooms"] if r.get("in_scope") is False and (request_id, r["number"]) in _crops]
+
+    async def one(rn: str) -> tuple[str, dict[str, Any]]:
+        crop, _, legend_png, names = _crops[(request_id, rn)]
+        msg = await anthropic.messages.create(
+            model=snap.get("model") or "claude-sonnet-5-5",
+            max_tokens=2000,
+            messages=[
+                {
+                    "role": "user",
+                    "content": [
+                        _image(legend_png),
+                        _image(crop),
+                        {"type": "text", "text": PROMPT.format(names=", ".join(names))},
+                    ],
+                }
+            ],
+        )
+        counts, conf = _parse("".join(b.text for b in msg.content if b.type == "text"), names)
+        return rn, {"counts": counts, "confidence": conf}
+
+    result = dict(await asyncio.gather(*(one(rn) for rn in todo)))
+    with _lock:
+        snap["outside"] = result
+    return result

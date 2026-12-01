@@ -49,6 +49,11 @@ def live_state():
     return live.state()
 
 
+@app.get("/live/outside")
+async def live_outside(id: str):
+    return await live.outside(id)
+
+
 @app.get("/live/boxes")
 async def live_boxes(id: str, room: str):
     return await live.boxes(id, room)

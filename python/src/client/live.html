@@ -32,6 +32,8 @@
   .room b { color:var(--room); }
   .room.out { opacity:.55; border-style:dashed; }
   .chip { display:inline-block; margin:2px 6px 0 0; font-size:12px; white-space:nowrap; }
+  .bar { height:8px; border-radius:4px; background:var(--room); margin:2px 0 6px; }
+  .trow { display:flex; justify-content:space-between; gap:8px; font-size:13px; }
   .empty { color:var(--muted); padding:40px; text-align:center; }
   .err { color:var(--lo); }
 </style>
@@ -51,6 +53,8 @@
   <aside>
     <h2>Counts · confidence</h2>
     <table id="counts"></table>
+    <h2>Time</h2>
+    <div id="time"></div>
     <h2>Rooms <span id="roomHint" style="text-transform:none;letter-spacing:0">· click one</span></h2>
     <div id="rooms"></div>
     <h2>Recent drawings</h2>
@@ -74,7 +78,7 @@ async function poll() {
   try {
     const r = await fetch("/live/state"); data = (await r.json()).drawings || [];
     if (!selected || !data.find(d => d.id === selected)) selected = data[0]?.id ?? null;
-    const key = data.map(d => d.id + d.at).join() + selected;
+    const key = data.map(d => d.id + d.at + d.symbols?.length).join() + selected + room;
     if (key !== lastKey) { lastKey = key; render(); }
   } catch (e) { $("meta").textContent = "server not reachable"; }
 }
@@ -93,6 +97,17 @@ function render() {
     `<tr><td><span class="dot" style="background:${color[n]}"></span>${esc(n)}</td>
      <td class="n">${d.counts[n] ?? 0}</td>
      <td class="n" style="color:${confColor(d.type_confidence[n])};width:48px">${pct(d.type_confidence[n])}</td></tr>`).join("");
+  const tm = d.timings || {}, total = d.seconds || 0.001;
+  const stagesum = Object.values(tm).reduce((a, b) => a + b, 0);
+  $("time").innerHTML = Object.entries(tm).map(([k, v]) =>
+    `<div class="trow"><span>${esc(k)}</span><b>${v.toFixed(2)}s</b></div><div class="bar" style="width:${Math.max(1, 100 * v / total)}%"></div>`).join("")
+    + `<div class="trow"><span class="muted">other (threads, hand-off)</span><span class="muted">${Math.max(0, total - stagesum).toFixed(2)}s</span></div>`
+    + `<div class="trow" style="border-top:1px solid var(--line);margin-top:4px;padding-top:4px"><span>total</span><b>${total.toFixed(2)}s</b></div>`
+    + (d.calls?.length ? `<div class="muted" style="margin-top:6px;font-size:12px">Model calls run in parallel, so the sheet waits for the slowest:<br>`
+       + d.calls.map(c => `${esc(c.room)}: ${c.seconds.toFixed(2)}s${c.tokens ? ` · ${c.tokens[0]} in / ${c.tokens[1]} out` : ""}`).join("<br>") + "</div>" : "")
+    + `<div class="muted" style="margin-top:6px;font-size:12px">${d.source === "vector"
+        ? "Vector sheet: counted locally from the PDF's own lines. No model call, no cost."
+        : "Picture-only sheet: no lines to match, so each room crop goes to the vision model through the Langfuse gateway."}</div>`;
   const byRoom = {};
   d.edges.forEach(e => (byRoom[e.room] ??= []).push(e));
   const roomList = d.rooms.map(r => r.number).concat(byRoom.outside ? ["outside"] : []);
@@ -108,7 +123,7 @@ function render() {
       <span class="muted">· ${total}</span><br>${es.map(e => `<span class="chip"><span class="dot" style="background:${color[e.name]}"></span>${e.count} ${esc(e.name)}
       <span style="color:${confColor(e.confidence)}">${pct(e.confidence)}</span></span>`).join("") || '<span class="muted">nothing</span>'}</div>`;
   }).join("");
-  $("rooms").querySelectorAll(".room").forEach(el => el.onclick = () => { room = room === el.dataset.room ? null : el.dataset.room; render(); });
+  $("rooms").querySelectorAll(".room:not(.out)").forEach(el => el.onclick = () => pickRoom(el.dataset.room));
   $("stage").innerHTML = svg(d, color, byRoom);
 }
 
@@ -116,7 +131,11 @@ function svg(d, color, byRoom) {
   const show = { rooms: $("tRooms").checked, syms: $("tSyms").checked, graph: $("tGraph").checked };
   const W = d.page.w, H = d.page.h, hubX = W + W * 0.06, extra = show.graph ? W * 0.28 : 0;
   const fs = Math.max(W, H) / 120;
-  const out = [`<svg viewBox="0 0 ${W + extra} ${H}" xmlns="http://www.w3.org/2000/svg" font-family="system-ui" font-size="${fs}">`,
+  const sel = room && d.rooms.find(r => r.number === room);
+  let vb = `0 0 ${W + extra} ${H}`;
+  if (sel) { const [x0,y0,x1,y1] = sel.box, pad = Math.max(x1-x0, y1-y0) * 0.12;
+    vb = `${x0-pad} ${y0-pad} ${x1-x0+2*pad} ${y1-y0+2*pad}`; }
+  const out = [`<svg viewBox="${vb}" xmlns="http://www.w3.org/2000/svg" font-family="system-ui" font-size="${fs}">`,
     `<image href="data:image/png;base64,${d.page.png}" x="0" y="0" width="${W}" height="${H}"/>`];
   if (d.scope && show.rooms) { const [x0,y0,x1,y1] = d.scope;
     out.push(`<rect x="${x0}" y="${y0}" width="${x1-x0}" height="${y1-y0}" fill="none" stroke="#222" stroke-dasharray="${fs} ${fs/2}" stroke-width="${fs/6}"/>`); }
@@ -124,7 +143,11 @@ function svg(d, color, byRoom) {
   d.rooms.forEach(r => { const [x0,y0,x1,y1] = r.box; centre[r.number] = [(x0+x1)/2, (y0+y1)/2];
     const on = room === r.number, dim = room && !on;
     if (show.rooms || on) out.push(`<rect x="${x0}" y="${y0}" width="${x1-x0}" height="${y1-y0}" fill="var(--room)" fill-opacity="${on ? .16 : dim ? .02 : .06}" stroke="var(--room)" stroke-opacity="${dim ? .2 : .7}" stroke-width="${fs/(on ? 3 : 8)}" style="cursor:pointer" onclick="pickRoom('${r.number}')"/>`); });
-  if (show.syms) d.symbols.filter(s => !room || s.room === room).forEach(s => { const [x0,y0,x1,y1] = s.box;
+  if (sel) { const sf = Math.max(sel.box[2]-sel.box[0], sel.box[3]-sel.box[1]) / 60;
+    d.symbols.filter(s => s.room === room).forEach(s => { const [x0,y0,x1,y1] = s.box, p = sf * 0.4;
+      out.push(`<rect x="${x0-p}" y="${y0-p}" width="${x1-x0+2*p}" height="${y1-y0+2*p}" fill="none" stroke="${color[s.name]}" stroke-width="${sf/4}"${s.approx ? ` stroke-dasharray="${sf} ${sf/2}"` : ""}/>`,
+        `<text x="${x0-p}" y="${y0-p-sf*0.3}" font-size="${sf*1.1}" font-weight="700" fill="${color[s.name]}" stroke="#fff" stroke-width="${sf/3}" paint-order="stroke">${esc(s.name)}${s.n > 1 ? " ×" + s.n : ""}${s.score != null ? " " + Math.round(s.score*100) + "%" : ""}</text>`); }); }
+  if (show.syms && !sel) d.symbols.forEach(s => { const [x0,y0,x1,y1] = s.box;
     out.push(`<rect x="${x0-1}" y="${y0-1}" width="${x1-x0+2}" height="${y1-y0+2}" fill="none" stroke="${color[s.name]}" stroke-width="${fs/7}"><title>${esc(s.name)} · score ${s.score}${s.n > 1 ? " · ×" + s.n : ""} · room ${esc(s.room)}</title></rect>`); });
   if (show.graph) {
     const hubs = {}; const step = H / (d.legend.length + 1);
@@ -149,7 +172,15 @@ function svg(d, color, byRoom) {
   }
   out.push("</svg>"); return out.join("");
 }
-function pickRoom(rn) { room = room === rn ? null : rn; render(); }
+function pickRoom(rn) { room = room === rn ? null : rn; render(); loadBoxes(); }
+async function loadBoxes() {
+  const d = data.find(x => x.id === selected);
+  if (!d || !room || d.source !== "vision" || d.symbols.some(s => s.room === room)) return;
+  $("meta").textContent = `asking ${d.model} where room ${room}'s items are…`;
+  const r = await fetch(`/live/boxes?id=${encodeURIComponent(d.id)}&room=${encodeURIComponent(room)}`);
+  const found = await r.json(); d.symbols = d.symbols.filter(s => s.room !== room).concat(found);
+  lastKey = ""; render();
+}
 ["tRooms","tSyms","tGraph"].forEach(id => $(id).onchange = render);
 poll(); setInterval(poll, 2000);
 </script>

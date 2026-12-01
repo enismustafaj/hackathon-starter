@@ -11,6 +11,7 @@ import asyncio
 import base64
 import json
 import re
+import time
 from dataclasses import dataclass, field
 
 from anthropic.types import ImageBlockParam, MessageParam
@@ -43,6 +44,9 @@ class Usage:
     per_room: dict[str, dict[str, int]] = field(default_factory=dict)  # room number -> counts
     confidence: dict[str, dict[str, float]] = field(default_factory=dict)  # room number -> the model's own 0..1
     sheet: Sheet | None = None  # the rooms and crops, for the live view
+    chunk_seconds: float = 0.0  # finding rooms and rendering their crops
+    call_seconds: dict[str, float] = field(default_factory=dict)  # room number -> how long its model call took
+    call_tokens: dict[str, tuple[int, int]] = field(default_factory=dict)  # room number -> (input, output) tokens
 
 
 def _image(png: bytes) -> ImageBlockParam:
@@ -78,12 +82,14 @@ def _parse(text: str, names: list[str]) -> tuple[dict[str, int], dict[str, float
 async def count_vision(pdf: bytes, legend: Legend, model: str = "claude-haiku-5-5") -> tuple[dict[str, int], Usage]:
     from client.llm import anthropic  # imported here: importing it starts the gateway client
 
+    started = time.perf_counter()
     sheet = await asyncio.to_thread(chunk, pdf, legend)
     names = legend.names
     prompt = PROMPT.format(names=", ".join(names))
-    usage = Usage()
+    usage = Usage(chunk_seconds=time.perf_counter() - started)
 
-    async def one(png: bytes) -> tuple[dict[str, int], dict[str, float]]:
+    async def one(number: str, png: bytes) -> tuple[dict[str, int], dict[str, float]]:
+        t0 = time.perf_counter()
         message: MessageParam = {
             "role": "user",
             "content": [_image(sheet.legend_png), _image(png), {"type": "text", "text": prompt}],
@@ -96,10 +102,12 @@ async def count_vision(pdf: bytes, legend: Legend, model: str = "claude-haiku-5-
         usage.calls += 1
         usage.input_tokens += msg.usage.input_tokens
         usage.output_tokens += msg.usage.output_tokens
+        usage.call_seconds[number] = time.perf_counter() - t0
+        usage.call_tokens[number] = (msg.usage.input_tokens, msg.usage.output_tokens)
         text = "".join(b.text for b in msg.content if b.type == "text")
         return _parse(text, names)
 
-    per_room = await asyncio.gather(*(one(png) for _, png in sheet.rooms))
+    per_room = await asyncio.gather(*(one(r.number, png) for r, png in sheet.rooms))
     usage.rooms = [r.number for r, _ in sheet.rooms]
     usage.per_room = {r.number: c for (r, _), (c, _) in zip(sheet.rooms, per_room, strict=True)}
     usage.confidence = {r.number: k for (r, _), (_, k) in zip(sheet.rooms, per_room, strict=True)}

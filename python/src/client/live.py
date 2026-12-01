@@ -21,6 +21,14 @@ from client.legend import Legend
 VIEW_ZOOM = 1.3
 _history: deque[dict[str, Any]] = deque(maxlen=12)
 _lock = threading.Lock()
+_crops: dict[tuple[str, str], tuple[bytes, tuple[float, float, float, float], bytes, list[str]]] = {}
+
+BOX_PROMPT = """Image 1 is a construction drawing's legend, image 2 one room of the plan (anything outside the room is
+faded). Find every symbol in the room that matches a legend row (a symbol on the room's own wall counts; dashed or
+struck-through symbols do not; "3x" beside a symbol is still one box).
+Legend names: {names}
+Answer with only a JSON array: [{{"name": legend name, "box": [x0, y0, x1, y1]}}], box as fractions 0..1 of image 2's
+width and height, tight around the symbol."""
 
 
 def record(
@@ -59,6 +67,13 @@ def _snapshot(
 
         sheet = chunk(pdf, legend)
     plan = sheet.plan
+    if detail.get("source") == "vision":
+        from client.chunks import PAD_PT
+
+        for r, crop in sheet.rooms:
+            x0, y0, x1, y1 = r.box
+            c = pymupdf.Rect(x0 - PAD_PT, y0 - PAD_PT, x1 + PAD_PT, y1 + PAD_PT) & page.rect
+            _crops[(request_id, r.number)] = (crop, (c.x0, c.y0, c.x1, c.y1), sheet.legend_png, legend.names)
     rooms = [
         {
             "number": r.number,
@@ -113,9 +128,66 @@ def _snapshot(
         "page": {"w": page.rect.width, "h": page.rect.height, "png": base64.b64encode(png).decode()},
         "legend": legend.names,
         "counts": counts,
+        "timings": {k: round(v, 2) for k, v in (detail.get("timings") or {}).items()},
+        "calls": [
+            {"room": rn, "seconds": round(sec, 2), "tokens": (detail.get("call_tokens") or {}).get(rn)}
+            for rn, sec in sorted((detail.get("call_seconds") or {}).items(), key=lambda x: -x[1])
+        ],
         "type_confidence": type_conf,
         "rooms": rooms,
         "scope": scope,
         "symbols": symbols,
         "edges": graph_edges,
     }
+
+
+async def boxes(request_id: str, room: str) -> list[dict[str, Any]]:
+    """Where the symbols of one room are, on a vision sheet: one extra model call, only when someone asks in the view."""
+    import json
+    import re
+
+    from client.counters.vision import _image
+    from client.llm import anthropic
+
+    with _lock:
+        snap = next((d for d in _history if d.get("id") == request_id), None)
+    if snap is None or (request_id, room) not in _crops:
+        return []
+    known = [s for s in snap["symbols"] if s["room"] == room]
+    if known:
+        return known
+    crop, (cx0, cy0, cx1, cy1), legend_png, names = _crops[(request_id, room)]
+    msg = await anthropic.messages.create(
+        model=snap.get("model") or "claude-sonnet-5-5",
+        max_tokens=3000,
+        messages=[
+            {
+                "role": "user",
+                "content": [
+                    _image(legend_png),
+                    _image(crop),
+                    {"type": "text", "text": BOX_PROMPT.format(names=", ".join(names))},
+                ],
+            }
+        ],
+    )
+    text = "".join(b.text for b in msg.content if b.type == "text")
+    m = re.search(r"\[.*\]", text, re.DOTALL)
+    try:
+        raw = json.loads(m.group(0)) if m else []
+    except json.JSONDecodeError:
+        raw = []
+    lower = {n.lower(): n for n in names}
+    out = []
+    for item in raw:
+        try:
+            name = lower[str(item["name"]).lower()]
+            fx0, fy0, fx1, fy1 = (float(v) for v in item["box"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        w, h = cx1 - cx0, cy1 - cy0
+        box = (cx0 + fx0 * w, cy0 + fy0 * h, cx0 + fx1 * w, cy0 + fy1 * h)
+        out.append({"name": name, "box": box, "score": None, "room": room, "n": 1, "approx": True})
+    with _lock:
+        snap["symbols"] = [s for s in snap["symbols"] if s["room"] != room] + out
+    return out

@@ -57,6 +57,7 @@ class Legend:
     entries: list[LegendEntry]
     regions: list[Box]  # one box per legend found, around symbols and names
     source: str  # "text" (PDF text layer) or "ocr"
+    lines: list[TextLine] = field(default_factory=list, repr=False)  # the sheet's text, reused to find rooms
 
     @property
     def names(self) -> list[str]:
@@ -68,9 +69,12 @@ def extract_legend(pdf: bytes) -> Legend:
     doc = pymupdf.open(stream=pdf, filetype="pdf")
     page = doc[0]
     ink = _ink_mask(page)
-    legend = _find(page, ink, _text_layer_lines(page), "text")
+    lines = _text_layer_lines(page)
+    legend = _find(page, ink, lines, "text")
     if not legend.entries:
-        legend = _find(page, ink, _ocr_lines(page), "ocr")
+        lines = _ocr_lines(page)
+        legend = _find(page, ink, lines, "ocr")
+    legend.lines = lines
     return legend
 
 

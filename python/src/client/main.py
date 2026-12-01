@@ -49,6 +49,11 @@ def live_state():
     return live.state()
 
 
+@app.get("/live/boxes")
+async def live_boxes(id: str, room: str):
+    return await live.boxes(id, room)
+
+
 async def answer(pdf: bytes, request_id: str) -> dict:
     """Answers one drawing: the counts from solve(), or why it failed."""
     print(f"📥 {request_id}: received drawing ({len(pdf) / 1024:.0f} KB)")

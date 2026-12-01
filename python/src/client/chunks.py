@@ -38,6 +38,7 @@ def chunk(pdf: bytes, legend: Legend) -> Sheet:
     page = pymupdf.open(stream=pdf, filetype="pdf")[0]
     lines = legend.lines or (_text_layer_lines(page) if legend.source == "text" else _ocr_lines(page))
     plan = find_rooms(pdf, lines, legend.regions, ocr=legend.source == "ocr")
+    plan.scope = None  # team decision 2026-12-01: the SCOPE frame is a trap, count every room
     rooms = []
     for room in plan.rooms:
         cx, cy = (room.box[0] + room.box[2]) / 2, (room.box[1] + room.box[3]) / 2

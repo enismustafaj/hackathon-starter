@@ -3,6 +3,7 @@
     uv run eval                       # all drawings in ../dataset
     uv run eval plan-3                # just one
     uv run eval --run "threshold 0.8" # name the run (shows up in Langfuse)
+    uv run eval --dir testgen/out     # another folder of <name>.pdf + <name>.json (its own Langfuse dataset)
 
 With LANGFUSE_PUBLIC_KEY / LANGFUSE_SECRET_KEY in .env, it also syncs the drawings into a Langfuse dataset
 ("training-drawings") and records the run as an experiment, so runs can be compared side by side in Langfuse.
@@ -23,6 +24,7 @@ from pathlib import Path
 CLIENT_DIR = Path(__file__).resolve().parents[2]
 DATASET_DIR = CLIENT_DIR.parent / "dataset"
 DATASET_NAME = "training-drawings"
+TRICKS: dict[str, list[str]] = {}  # drawing -> the tricks its answer file lists (generated test sets)
 
 
 def _load_env() -> None:
@@ -62,9 +64,10 @@ def drawings(only: list[str]) -> list[dict]:
             {
                 "input": {"drawing": name},
                 "expected_output": json.loads(truth_file.read_text())["counts"],
-                "metadata": {"pdf": f"dataset/{name}.pdf"},
+                "metadata": {"pdf": str(DATASET_DIR / f"{name}.pdf")},
             }
         )
+        TRICKS[name] = json.loads(truth_file.read_text()).get("tricks") or []
     if not items:
         raise SystemExit(f"No drawings matched {only} in {DATASET_DIR}")
     return items
@@ -100,6 +103,14 @@ def print_report(results: list[tuple[dict, dict]]) -> None:
             mark = "✓" if s.score == 1 else " "
             print(f"  {mark} {s.name:<18} {s.guess:>4} / {true:<4}  {s.score:6.1%}")
     total_time = sum(out["seconds"] for _, out in results)
+    per_trick: dict[str, list] = {}
+    for item, out in results:
+        for trick in TRICKS.get(item["input"]["drawing"], []):
+            per_trick.setdefault(trick, []).extend(score_drawing(out["counts"], item["expected_output"]))
+    if per_trick:
+        print("\nAccuracy per trick:")
+        for trick, scores in sorted(per_trick.items(), key=lambda kv: accuracy(kv[1])):
+            print(f"  {accuracy(scores):6.1%}  {trick}  ({len(scores)} symbols)")
     print(
         f"\nOverall accuracy {accuracy(every):.1%} over {len(every)} symbols, "
         f"avg {total_time / len(results):.2f}s per drawing"
@@ -165,7 +176,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Score solve() on the training drawings.")
     parser.add_argument("drawings", nargs="*", help="e.g. plan-1 plan-3 (default: all)")
     parser.add_argument("--run", default=datetime.now().strftime("%H:%M:%S"), help="name for this run")
+    parser.add_argument("--dir", help="folder of <name>.pdf + <name>.json (default: ../dataset)")
     args = parser.parse_args()
+    if args.dir:
+        global DATASET_DIR, DATASET_NAME
+        DATASET_DIR = Path(args.dir).resolve()
+        DATASET_NAME = f"drawings-{DATASET_DIR.parent.name}-{DATASET_DIR.name}"
     items = drawings(args.drawings)
     if ENABLED:
         run_langfuse(items, args.run)

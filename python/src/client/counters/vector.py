@@ -67,7 +67,8 @@ class Match:
     multiplier: int = 1
 
 
-def count_vector(pdf: bytes, legend: Legend) -> dict[str, int] | None:
+def count_vector(pdf: bytes, legend: Legend, matches_out: list[Match] | None = None) -> dict[str, int] | None:
+    """`matches_out`: if given, gets every accepted match (symbol, box, score), e.g. for the live view."""
     doc = pymupdf.open(stream=pdf, filetype="pdf")
     page = doc[0]
     drawings = page.get_drawings()
@@ -101,6 +102,8 @@ def count_vector(pdf: bytes, legend: Legend) -> dict[str, int] | None:
     for m in matches:
         assert m.entry is not None
         counts[m.entry.name] += m.multiplier
+    if matches_out is not None:
+        matches_out.extend(matches)
     return counts
 
 

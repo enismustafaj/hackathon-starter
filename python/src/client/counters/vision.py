@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 
 from anthropic.types import ImageBlockParam, MessageParam
 
-from client.chunks import chunk
+from client.chunks import Sheet, chunk
 from client.legend import Legend
 
 PROMPT = """You count symbols on a construction drawing, one room at a time.
@@ -30,7 +30,8 @@ Rules:
 - Dashed or struck-through symbols are to be demolished: do not count them.
 
 Legend names: {names}
-Answer with only a JSON object mapping every legend name to a count (0 if absent)."""
+Answer with only a JSON object: {{"counts": {{name: count}}, "confidence": {{name: 0.0-1.0}}}}, with every legend
+name in both (count 0 if absent; confidence = how sure you are that count is exactly right)."""
 
 
 @dataclass
@@ -39,6 +40,9 @@ class Usage:
     input_tokens: int = 0
     output_tokens: int = 0
     rooms: list[str] = field(default_factory=list)
+    per_room: dict[str, dict[str, int]] = field(default_factory=dict)  # room number -> counts
+    confidence: dict[str, dict[str, float]] = field(default_factory=dict)  # room number -> the model's own 0..1
+    sheet: Sheet | None = None  # the rooms and crops, for the live view
 
 
 def _image(png: bytes) -> ImageBlockParam:
@@ -48,17 +52,27 @@ def _image(png: bytes) -> ImageBlockParam:
     }
 
 
-def _parse(text: str, names: list[str]) -> dict[str, int]:
+def _parse(text: str, names: list[str]) -> tuple[dict[str, int], dict[str, float]]:
     match = re.search(r"\{.*\}", text, re.DOTALL)
-    raw = json.loads(match.group(0)) if match else {}
-    lower = {k.lower(): v for k, v in raw.items()}
-    out = {}
+    try:
+        raw = json.loads(match.group(0)) if match else {}
+    except json.JSONDecodeError:
+        raw = {}
+    counts_raw = raw.get("counts", raw) if isinstance(raw.get("counts"), dict) else raw
+    conf_raw = raw.get("confidence") if isinstance(raw.get("confidence"), dict) else {}
+    lower = {k.lower(): v for k, v in counts_raw.items()}
+    conf_lower = {k.lower(): v for k, v in (conf_raw or {}).items()}
+    counts, conf = {}, {}
     for n in names:
         try:
-            out[n] = max(0, int(lower.get(n.lower(), 0)))
+            counts[n] = max(0, int(lower.get(n.lower(), 0)))
         except (TypeError, ValueError):
-            out[n] = 0
-    return out
+            counts[n] = 0
+        try:
+            conf[n] = min(1.0, max(0.0, float(conf_lower.get(n.lower(), 0.5))))
+        except (TypeError, ValueError):
+            conf[n] = 0.5
+    return counts, conf
 
 
 async def count_vision(pdf: bytes, legend: Legend, model: str = "claude-haiku-5-5") -> tuple[dict[str, int], Usage]:
@@ -69,7 +83,7 @@ async def count_vision(pdf: bytes, legend: Legend, model: str = "claude-haiku-5-
     prompt = PROMPT.format(names=", ".join(names))
     usage = Usage()
 
-    async def one(png: bytes) -> dict[str, int]:
+    async def one(png: bytes) -> tuple[dict[str, int], dict[str, float]]:
         message: MessageParam = {
             "role": "user",
             "content": [_image(sheet.legend_png), _image(png), {"type": "text", "text": prompt}],
@@ -87,8 +101,11 @@ async def count_vision(pdf: bytes, legend: Legend, model: str = "claude-haiku-5-
 
     per_room = await asyncio.gather(*(one(png) for _, png in sheet.rooms))
     usage.rooms = [r.number for r, _ in sheet.rooms]
+    usage.per_room = {r.number: c for (r, _), (c, _) in zip(sheet.rooms, per_room, strict=True)}
+    usage.confidence = {r.number: k for (r, _), (_, k) in zip(sheet.rooms, per_room, strict=True)}
+    usage.sheet = sheet
     total = dict.fromkeys(names, 0)
-    for counts in per_room:
+    for counts, _ in per_room:
         for n, v in counts.items():
             total[n] += v
     return total, usage

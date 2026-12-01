@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blueprint Live</title>
+<style>
+  :root { --bg:#f6f5f1; --panel:#fff; --ink:#1d1d1b; --muted:#77756f; --line:#e2e0d9;
+          --hi:#2f9e5b; --mid:#d99a1e; --lo:#d1453b; --room:#3b6fd1; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#151513; --panel:#1f1f1c; --ink:#ecebe6; --muted:#9a988f; --line:#33322e; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.4 ui-sans-serif, system-ui, sans-serif; }
+  header { display:flex; gap:16px; align-items:baseline; padding:12px 16px; border-bottom:1px solid var(--line); }
+  header h1 { font-size:16px; margin:0; }
+  header .muted { color:var(--muted); }
+  main { display:grid; grid-template-columns: 1fr 320px; min-height:calc(100vh - 48px); }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  #stage { padding:12px; overflow:auto; }
+  #stage svg { width:100%; height:auto; background:#fff; border:1px solid var(--line); border-radius:6px; }
+  aside { border-left:1px solid var(--line); background:var(--panel); padding:12px 16px; overflow:auto; }
+  aside h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:16px 0 6px; }
+  table { width:100%; border-collapse:collapse; }
+  td { padding:3px 0; border-bottom:1px solid var(--line); }
+  td.n { text-align:right; font-variant-numeric:tabular-nums; font-weight:600; }
+  .dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; vertical-align:middle; }
+  .hist button { display:block; width:100%; text-align:left; background:none; border:1px solid var(--line); color:var(--ink);
+                 border-radius:6px; padding:6px 8px; margin:4px 0; cursor:pointer; font:inherit; }
+  .hist button.on { border-color:var(--room); }
+  .toggles label { margin-right:10px; color:var(--muted); }
+  .empty { color:var(--muted); padding:40px; text-align:center; }
+  .err { color:var(--lo); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Blueprint Live</h1>
+  <span class="muted" id="meta">waiting for a drawing…</span>
+  <span class="toggles" style="margin-left:auto">
+    <label><input type="checkbox" id="tRooms" checked> rooms</label>
+    <label><input type="checkbox" id="tSyms" checked> symbols</label>
+    <label><input type="checkbox" id="tGraph" checked> graph</label>
+  </span>
+</header>
+<main>
+  <div id="stage"><div class="empty">No drawing answered yet. Upload one or wait for the hub.</div></div>
+  <aside>
+    <h2>Counts · confidence</h2>
+    <table id="counts"></table>
+    <h2>Recent drawings</h2>
+    <div class="hist" id="hist"></div>
+    <h2>Confidence</h2>
+    <div class="muted">Vector: shape-match score (≥0.89 accepted). Vision: the model's own estimate per room.
+      <br><span class="dot" style="background:var(--hi)"></span>≥ 0.9
+      <span class="dot" style="background:var(--mid)"></span>≥ 0.7
+      <span class="dot" style="background:var(--lo)"></span>lower</div>
+  </aside>
+</main>
+<script>
+const PALETTE = ["#e0662b","#7a4fd1","#1f9aa8","#c2398b","#5b8c1a","#b5852a","#3d63c9","#d14b4b","#2b8a62","#8a5a3b"];
+let data = [], selected = null, lastKey = "";
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const confColor = c => c == null ? "#999" : c >= 0.9 ? "var(--hi)" : c >= 0.7 ? "var(--mid)" : "var(--lo)";
+const pct = c => c == null ? "–" : Math.round(c * 100) + "%";
+
+async function poll() {
+  try {
+    const r = await fetch("/live/state"); data = (await r.json()).drawings || [];
+    if (!selected || !data.find(d => d.id === selected)) selected = data[0]?.id ?? null;
+    const key = data.map(d => d.id + d.at).join() + selected;
+    if (key !== lastKey) { lastKey = key; render(); }
+  } catch (e) { $("meta").textContent = "server not reachable"; }
+}
+
+function render() {
+  $("hist").innerHTML = data.map(d =>
+    `<button class="${d.id === selected ? "on" : ""}" data-id="${esc(d.id)}">${esc(d.id)}
+     <span class="muted">· ${d.error ? "error" : esc(d.source) + " · " + d.seconds + "s"}</span></button>`).join("");
+  $("hist").querySelectorAll("button").forEach(b => b.onclick = () => { selected = b.dataset.id; render(); });
+  const d = data.find(x => x.id === selected);
+  if (!d) return;
+  $("meta").textContent = d.error ? "" : `${d.id} · ${d.source}${d.model ? " (" + d.model + ")" : ""} · ${d.seconds}s · ${d.rooms.length} rooms · ${new Date(d.at * 1000).toLocaleTimeString()}`;
+  if (d.error) { $("stage").innerHTML = `<div class="empty err">${esc(d.error)}</div>`; return; }
+  const color = {}; d.legend.forEach((n, i) => color[n] = PALETTE[i % PALETTE.length]);
+  $("counts").innerHTML = d.legend.map(n =>
+    `<tr><td><span class="dot" style="background:${color[n]}"></span>${esc(n)}</td>
+     <td class="n">${d.counts[n] ?? 0}</td>
+     <td class="n" style="color:${confColor(d.type_confidence[n])};width:48px">${pct(d.type_confidence[n])}</td></tr>`).join("");
+  $("stage").innerHTML = svg(d, color);
+}
+
+function svg(d, color) {
+  const W = d.page.w, H = d.page.h, hubX = W + W * 0.06, extra = W * 0.28;
+  const show = { rooms: $("tRooms").checked, syms: $("tSyms").checked, graph: $("tGraph").checked };
+  const fs = Math.max(W, H) / 120;
+  const out = [`<svg viewBox="0 0 ${W + extra} ${H}" xmlns="http://www.w3.org/2000/svg" font-family="system-ui" font-size="${fs}">`,
+    `<image href="data:image/png;base64,${d.page.png}" x="0" y="0" width="${W}" height="${H}"/>`];
+  if (d.scope) { const [x0,y0,x1,y1] = d.scope;
+    out.push(`<rect x="${x0}" y="${y0}" width="${x1-x0}" height="${y1-y0}" fill="none" stroke="#222" stroke-dasharray="${fs} ${fs/2}" stroke-width="${fs/6}"/>`); }
+  const centre = {};
+  d.rooms.forEach(r => { const [x0,y0,x1,y1] = r.box; centre[r.number] = [(x0+x1)/2, (y0+y1)/2];
+    if (show.rooms) out.push(`<rect x="${x0}" y="${y0}" width="${x1-x0}" height="${y1-y0}" fill="var(--room)" fill-opacity=".06" stroke="var(--room)" stroke-opacity=".5" stroke-width="${fs/8}"/>`); });
+  if (show.syms) d.symbols.forEach(s => { const [x0,y0,x1,y1] = s.box;
+    out.push(`<rect x="${x0-1}" y="${y0-1}" width="${x1-x0+2}" height="${y1-y0+2}" fill="none" stroke="${color[s.name]}" stroke-width="${fs/7}"><title>${esc(s.name)} · score ${s.score}${s.n > 1 ? " · ×" + s.n : ""} · room ${esc(s.room)}</title></rect>`); });
+  if (show.graph) {
+    const hubs = {}; const step = H / (d.legend.length + 1);
+    d.legend.forEach((n, i) => hubs[n] = [hubX, step * (i + 1)]);
+    const maxN = Math.max(1, ...d.edges.map(e => e.count));
+    d.edges.forEach(e => {
+      const a = centre[e.room] || [W * 0.98, H * 0.98], b = hubs[e.name]; if (!b) return;
+      const w = fs / 6 + (fs * 0.9) * e.count / maxN, mx = (a[0] + b[0]) / 2;
+      out.push(`<path d="M${a[0]},${a[1]} C${mx},${a[1]} ${mx},${b[1]} ${b[0]},${b[1]}" fill="none" stroke="${confColor(e.confidence)}" stroke-opacity=".55" stroke-width="${w}"><title>${esc(e.room)} → ${esc(e.name)}: ${e.count} · confidence ${pct(e.confidence)} (mean ${pct(e.mean_confidence)})</title></path>`);
+      const lx = a[0] + (b[0] - a[0]) * 0.18, ly = a[1] + (b[1] - a[1]) * 0.05;
+      out.push(`<text x="${lx}" y="${ly}" font-size="${fs*0.8}" fill="${confColor(e.confidence)}" stroke="#fff" stroke-width="${fs/5}" paint-order="stroke">${e.count}·${pct(e.confidence)}</text>`);
+    });
+    d.rooms.forEach(r => { const c = centre[r.number];
+      out.push(`<circle cx="${c[0]}" cy="${c[1]}" r="${fs*0.7}" fill="var(--room)"/><text x="${c[0]+fs}" y="${c[1]+fs*0.35}" fill="var(--room)" stroke="#fff" stroke-width="${fs/5}" paint-order="stroke" font-weight="600">${esc(r.number)} ${esc(r.name)}</text>`); });
+    d.legend.forEach(n => { const [x,y] = hubs[n];
+      out.push(`<circle cx="${x}" cy="${y}" r="${fs*1.1}" fill="${color[n]}" stroke="${confColor(d.type_confidence[n])}" stroke-width="${fs/3}"/>`,
+        `<text x="${x+fs*1.6}" y="${y+fs*0.35}" fill="#222" font-weight="600">${esc(n)} ${d.counts[n] ?? 0}</text>`,
+        `<text x="${x+fs*1.6}" y="${y+fs*1.4}" fill="${confColor(d.type_confidence[n])}" font-size="${fs*0.8}">conf ${pct(d.type_confidence[n])}</text>`); });
+  }
+  out.push("</svg>"); return out.join("");
+}
+["tRooms","tSyms","tGraph"].forEach(id => $(id).onchange = render);
+poll(); setInterval(poll, 2000);
+</script>
+</body>
+</html>

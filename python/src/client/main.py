@@ -3,13 +3,15 @@ import socket
 import threading
 import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Annotated
 
 import uvicorn
 from fastapi import FastAPI, Form, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import Field, TypeAdapter
 
+from client import live
 from client.heartbeat import CLIENT_DIR, CONFIG, require_team_name, run_heartbeat
 from client.llm import with_request_id
 from client.poll import run_polling
@@ -34,6 +36,17 @@ app = FastAPI(lifespan=lifespan)
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+# Live view: the last drawings answered, with rooms, found symbols and a room -> symbol graph with confidence.
+@app.get("/live")
+def live_page():
+    return HTMLResponse((Path(__file__).parent / "live.html").read_text())
+
+
+@app.get("/live/state")
+def live_state():
+    return live.state()
 
 
 async def answer(pdf: bytes, request_id: str) -> dict:

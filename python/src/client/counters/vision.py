@@ -13,6 +13,8 @@ import json
 import re
 from dataclasses import dataclass, field
 
+from anthropic.types import ImageBlockParam, MessageParam
+
 from client.chunks import chunk
 from client.legend import Legend
 
@@ -39,7 +41,7 @@ class Usage:
     rooms: list[str] = field(default_factory=list)
 
 
-def _image(png: bytes) -> dict:
+def _image(png: bytes) -> ImageBlockParam:
     return {
         "type": "image",
         "source": {"type": "base64", "media_type": "image/png", "data": base64.b64encode(png).decode()},
@@ -68,12 +70,14 @@ async def count_vision(pdf: bytes, legend: Legend, model: str = "claude-haiku-5-
     usage = Usage()
 
     async def one(png: bytes) -> dict[str, int]:
+        message: MessageParam = {
+            "role": "user",
+            "content": [_image(sheet.legend_png), _image(png), {"type": "text", "text": prompt}],
+        }
         msg = await anthropic.messages.create(
             model=model,
             max_tokens=2000,
-            messages=[
-                {"role": "user", "content": [_image(sheet.legend_png), _image(png), {"type": "text", "text": prompt}]}
-            ],
+            messages=[message],
         )
         usage.calls += 1
         usage.input_tokens += msg.usage.input_tokens

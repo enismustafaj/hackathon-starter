@@ -31,8 +31,9 @@ Rules:
 - Dashed or struck-through symbols are to be demolished: do not count them.
 
 Legend names: {names}
-Answer with only a JSON object: {{"counts": {{name: count}}, "confidence": {{name: 0.0-1.0}}}}, with every legend
-name in both (count 0 if absent; confidence = how sure you are that count is exactly right)."""
+Answer with only a compact JSON object: the legend names you found in the room with their counts (leave out any name
+with count 0), plus "sure": how sure you are, 0.0-1.0, that every count is exactly right.
+Example: {{"Socket": 2, "Light": 1, "sure": 0.9}}"""  # short answers: output tokens are most of a call's time
 
 
 @dataclass
@@ -62,8 +63,11 @@ def _parse(text: str, names: list[str]) -> tuple[dict[str, int], dict[str, float
         raw = json.loads(match.group(0)) if match else {}
     except json.JSONDecodeError:
         raw = {}
+    sure = raw.pop("sure", None) if isinstance(raw, dict) else None
     counts_raw = raw.get("counts", raw) if isinstance(raw.get("counts"), dict) else raw
     conf_raw = raw.get("confidence") if isinstance(raw.get("confidence"), dict) else {}
+    if sure is not None and not conf_raw:  # one number for the whole room
+        conf_raw = dict.fromkeys(names, sure)
     lower = {k.lower(): v for k, v in counts_raw.items()}
     conf_lower = {k.lower(): v for k, v in (conf_raw or {}).items()}
     counts, conf = {}, {}

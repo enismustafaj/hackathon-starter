@@ -30,6 +30,7 @@
   .room { border:1px solid var(--line); border-radius:6px; padding:6px 8px; margin:4px 0; cursor:pointer; }
   .room.on { border-color:var(--room); background:color-mix(in srgb, var(--room) 10%, transparent); }
   .room b { color:var(--room); }
+  .room.out { opacity:.55; border-style:dashed; }
   .chip { display:inline-block; margin:2px 6px 0 0; font-size:12px; white-space:nowrap; }
   .empty { color:var(--muted); padding:40px; text-align:center; }
   .err { color:var(--lo); }
@@ -96,9 +97,13 @@ function render() {
   d.edges.forEach(e => (byRoom[e.room] ??= []).push(e));
   const roomList = d.rooms.map(r => r.number).concat(byRoom.outside ? ["outside"] : []);
   const nameOf = Object.fromEntries(d.rooms.map(r => [r.number, r.name]));
+  const outOfScope = new Set(d.rooms.filter(r => r.in_scope === false).map(r => r.number));
+  roomList.sort((a, b) => outOfScope.has(a) - outOfScope.has(b));
   $("rooms").innerHTML = roomList.map(rn => {
     const es = (byRoom[rn] || []).sort((a, b) => d.legend.indexOf(a.name) - d.legend.indexOf(b.name));
     const total = es.reduce((t, e) => t + e.count, 0);
+    if (outOfScope.has(rn)) return `<div class="room out" data-room="${esc(rn)}"><b>${esc(rn)}</b> ${esc(nameOf[rn])}<br>
+      <span class="muted">outside the SCOPE frame: not counted, by the rules</span></div>`;
     return `<div class="room ${room === rn ? "on" : ""}" data-room="${esc(rn)}"><b>${esc(rn)}</b> ${esc(nameOf[rn] || "outside any room")}
       <span class="muted">· ${total}</span><br>${es.map(e => `<span class="chip"><span class="dot" style="background:${color[e.name]}"></span>${e.count} ${esc(e.name)}
       <span style="color:${confColor(e.confidence)}">${pct(e.confidence)}</span></span>`).join("") || '<span class="muted">nothing</span>'}</div>`;

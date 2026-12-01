@@ -59,7 +59,15 @@ def _snapshot(
 
         sheet = chunk(pdf, legend)
     plan = sheet.plan
-    rooms = [{"number": r.number, "name": r.name, "box": r.box} for r in plan.rooms]
+    rooms = [
+        {
+            "number": r.number,
+            "name": r.name,
+            "box": r.box,
+            "in_scope": plan.in_scope((r.box[0] + r.box[2]) / 2, (r.box[1] + r.box[3]) / 2),
+        }
+        for r in plan.rooms
+    ]
     scope = None
     if plan.scope is not None:
         import numpy as np

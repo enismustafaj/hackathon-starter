@@ -59,7 +59,10 @@ def _room_png(page: pymupdf.Page, plan: FloorPlan, room: Room) -> bytes:
     # the room's own area (grown over its walls) at this crop's resolution
     lx0, ly0 = int(clip.x0 * ZOOM), int(clip.y0 * ZOOM)
     lx1, ly1 = int(clip.x1 * ZOOM), int(clip.y1 * ZOOM)
-    mine = (plan.labels[ly0:ly1, lx0:lx1] == room.id).astype(np.uint8)
+    mine = plan.labels[ly0:ly1, lx0:lx1] == room.id
+    if plan.scope is not None:  # part of a room outside the scope frame doesn't count either
+        mine &= plan.scope[ly0:ly1, lx0:lx1] > 0
+    mine = mine.astype(np.uint8)
     mine = cv2.resize(mine, (pix.width, pix.height), interpolation=cv2.INTER_NEAREST).astype(bool)
     faded = (255 - (255 - img.astype(np.float32)) * GHOST).astype(np.uint8)
     img[~mine] = faded[~mine]

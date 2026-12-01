@@ -223,6 +223,20 @@ def _room_tags(lines: list[TextLine]) -> list[tuple[tuple[str, str], float, floa
     return list(best.values())
 
 
+def _component_near(mask: np.ndarray, x: int, y: int, reach: int) -> tuple[int, int, int, int] | None:
+    """Bounding box of the biggest component of `mask` that passes within `reach` px of (x, y)."""
+    h, w = mask.shape
+    window = np.zeros_like(mask)
+    window[max(0, y - reach) : min(h, y + reach), max(0, x - reach) : min(w, x + reach)] = 1
+    _n, cc, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
+    hits = set(np.unique(cc[(window > 0) & (mask > 0)]).tolist()) - {0}
+    if not hits:
+        return None
+    best = max(hits, key=lambda i: stats[i][4])
+    bx, by, bw, bh, _ = stats[best]
+    return int(bx), int(by), int(bw), int(bh)
+
+
 # ── scope ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 
@@ -240,26 +254,19 @@ def _scope(gray: np.ndarray, lines: list[TextLine]) -> np.ndarray | None:
     )
 
     run = int(80 * ZOOM)
-    frame = np.maximum(
-        cv2.morphologyEx(joined, cv2.MORPH_OPEN, np.ones((1, run), np.uint8)),
-        cv2.morphologyEx(joined, cv2.MORPH_OPEN, np.ones((run, 1), np.uint8)),
-    )
-
-    contours, _ = cv2.findContours(frame, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
+    horiz = cv2.morphologyEx(joined, cv2.MORPH_OPEN, np.ones((1, run), np.uint8))
+    vert = cv2.morphologyEx(joined, cv2.MORPH_OPEN, np.ones((run, 1), np.uint8))
+    # the label sits on or just above the frame's top-left corner: the top edge runs right from there, the left edge
+    # down. Measured separately, so walls touching the frame can't cut the box short (or stretch it).
     mark = marks[0]
-    mx, my = mark.box[0] * ZOOM, mark.box[3] * ZOOM
-    best = None
-    for c in contours:
-        x, y, w, h = cv2.boundingRect(c)
-        if w < run or h < run:
-            continue
-        # the label sits on or just above the frame's top-left corner
-        d = abs(x - mx) + abs(y - my)
-        if d < 40 * ZOOM and (best is None or d < best[0]):
-            best = (d, (x, y, w, h))
-    if best is None:
+    mx, my = int(mark.box[0] * ZOOM), int(mark.box[3] * ZOOM)
+    near = int(40 * ZOOM)
+    top = _component_near(horiz, mx, my, near)
+    left = _component_near(vert, mx, my, near)
+    if top is None or left is None:
         return None
-    x, y, w, h = best[1]
+    x, y = min(top[0], left[0]), min(top[1], left[1])
+    w, h = top[0] + top[2] - x, left[1] + left[3] - y
     scope = np.zeros(gray.shape, np.uint8)
     scope[y : y + h, x : x + w] = 1
     return scope

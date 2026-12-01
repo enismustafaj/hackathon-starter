@@ -61,3 +61,31 @@ message = await anthropic.messages.create(
 | [`src/client/poll.py`](src/client/poll.py) | fetches drawings from the server and sends back your answers |
 
 `uv run pytest` checks the upload contract, `uv run ruff check` lints, `uv run ty check` type-checks.
+
+## 📊 Scoring locally, tracing in Langfuse
+
+```bash
+uv run eval                          # score solve() on every drawing in ../dataset, like the server does
+uv run eval plan-3 --run "thr 0.8"   # one drawing, named run
+```
+
+Optional, in **your own** Langfuse project (not the gateway key): create a free project at
+[cloud.langfuse.com](https://cloud.langfuse.com), go to *Settings → API Keys → Create new API keys*, and add to `.env`:
+
+```bash
+LANGFUSE_PUBLIC_KEY=pk-lf-...
+LANGFUSE_SECRET_KEY=sk-lf-...
+LANGFUSE_BASE_URL=https://cloud.langfuse.com   # or https://us.cloud.langfuse.com for a US project
+```
+
+Then `uv run eval` also records each run as a Langfuse experiment on the dataset `training-drawings`
+(scores: accuracy, exact, seconds), and the client sends one trace per drawing. Time the steps of `solve()` with
+`client.tracing.stage`:
+
+```python
+from client.tracing import stage
+
+with stage("legend") as span:
+    legend = read_legend(pdf)
+    span.update(output=legend)
+```

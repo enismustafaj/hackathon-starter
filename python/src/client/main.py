@@ -14,6 +14,7 @@ from client.heartbeat import CLIENT_DIR, CONFIG, require_team_name, run_heartbea
 from client.llm import with_request_id
 from client.poll import run_polling
 from client.solve import solve
+from client.tracing import drawing_trace, flush
 
 # The hub scores a drawing as 0 unless the answer has exactly this shape, so catch mistakes here, where you see them.
 Counts = TypeAdapter(dict[str, Annotated[int, Field(strict=True, ge=0)]])
@@ -24,6 +25,7 @@ async def lifespan(app: FastAPI):
     threading.Thread(target=run_heartbeat, args=(CONFIG,), daemon=True).start()
     threading.Thread(target=run_polling, args=(CONFIG, answer, asyncio.get_running_loop()), daemon=True).start()
     yield
+    flush()  # send the last traces before the process exits (or reloads)
 
 
 app = FastAPI(lifespan=lifespan)
@@ -38,11 +40,14 @@ async def answer(pdf: bytes, request_id: str) -> dict:
     """Answers one drawing: the counts from solve(), or why it failed."""
     print(f"📥 {request_id}: received drawing ({len(pdf) / 1024:.0f} KB)")
     started = time.perf_counter()
-    try:
-        counts = Counts.validate_python(await with_request_id(request_id, solve(pdf)))
-    except Exception as error:  # noqa: BLE001
-        print(f"❌ {request_id}: failed after {time.perf_counter() - started:.1f}s → {error}")
-        return {"error": str(error)}
+    with drawing_trace(request_id, pdf_kb=round(len(pdf) / 1024)) as span:
+        try:
+            counts = Counts.validate_python(await with_request_id(request_id, solve(pdf)))
+        except Exception as error:  # noqa: BLE001
+            print(f"❌ {request_id}: failed after {time.perf_counter() - started:.1f}s → {error}")
+            span.update(level="ERROR", status_message=str(error))
+            return {"error": str(error)}
+        span.update(output=counts)
     summary = ", ".join(f"{name}: {n}" for name, n in counts.items()) or "nothing counted"
     print(f"✅ {request_id}: done in {time.perf_counter() - started:.1f}s → {summary}")
     return {"counts": counts}

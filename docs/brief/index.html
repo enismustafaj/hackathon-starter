@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>*,*::before,*::after{box-sizing:border-box}body{margin:0}img{max-width:100%}</style>
+<title>Blueprint Hack Brief</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a drawing sheet. Narrow reading column, wide plates for the plans, title-block style labels. */
+:root{
+  --bg:#f6f7f9; --paper:#ffffff; --ink:#16181d; --muted:#5b6170; --line:#d9dce3;
+  --accent:#c8323a; --accent-soft:#f6e3e4; --good:#1f7a4d; --warn:#a36200;
+  --display:"Archivo",system-ui,sans-serif; --body:"Archivo",system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#111317; --paper:#181b21; --ink:#e8eaef; --muted:#9aa1b0; --line:#2c313b;
+  --accent:#ff6b72; --accent-soft:#3a1f22; --good:#5fd39a; --warn:#f0b35a; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#111317; --paper:#181b21; --ink:#e8eaef; --muted:#9aa1b0; --line:#2c313b;
+  --accent:#ff6b72; --accent-soft:#3a1f22; --good:#5fd39a; --warn:#f0b35a; color-scheme:dark}
+body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.55}
+.wrap{max-width:1080px;margin:0 auto;padding-block:40px 80px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));
+  display:flex;flex-direction:column;gap:56px}
+h1,h2,h3{font-family:var(--display);text-wrap:balance;margin:0;line-height:1.15}
+h1{font-size:clamp(30px,5vw,48px);font-weight:800;letter-spacing:-.02em}
+h2{font-size:26px;font-weight:800;letter-spacing:-.01em}
+h3{font-size:18px;font-weight:600}
+p{margin:0;max-width:68ch}
+.eyebrow{font-family:var(--mono);font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.accent{color:var(--accent)}
+section{display:flex;flex-direction:column;gap:18px}
+code,.mono{font-family:var(--mono);font-size:.88em}
+.lede{font-size:19px;color:var(--muted);max-width:60ch}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+.step{background:var(--paper);border:1px solid var(--line);padding:16px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.step b{font-family:var(--mono);font-size:12px;color:var(--accent);letter-spacing:.08em}
+.step p{font-size:14.5px;color:var(--muted)}
+/* plans */
+.plate{background:var(--paper);border:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}
+.plate img{display:block;width:100%;height:auto;border-right:1px solid var(--line);background:#fff;cursor:zoom-in}
+.plate .side{padding:18px;display:flex;flex-direction:column;gap:14px;min-width:0}
+.tb{display:grid;grid-template-columns:auto 1fr;border:1px solid var(--line);font-size:13px}
+.tb span{padding:4px 8px;border-bottom:1px solid var(--line)}
+.tb span:nth-child(odd){font-family:var(--mono);color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.06em;border-right:1px solid var(--line)}
+.tb span:nth-last-child(-n+2){border-bottom:0}
+table.counts{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+table.counts td{padding:3px 0;border-bottom:1px dotted var(--line)}
+table.counts td:last-child{text-align:right;font-family:var(--mono)}
+.traps{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-size:12px;font-family:var(--mono);padding:3px 8px;border:1px solid var(--accent);color:var(--accent);background:var(--accent-soft)}
+@media (max-width:760px){.plate{grid-template-columns:1fr}.plate img{border-right:0;border-bottom:1px solid var(--line)}}
+/* scoring */
+.formula{font-family:var(--display);font-weight:800;font-size:clamp(24px,4vw,36px);color:var(--accent)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.panel{background:var(--paper);border:1px solid var(--line);padding:20px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.calc label{display:grid;grid-template-columns:120px 1fr 52px;align-items:center;gap:10px;font-size:14px}
+.calc output{font-family:var(--mono);text-align:right;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--accent)}
+input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.result{display:flex;gap:24px;flex-wrap:wrap;align-items:baseline;border-top:1px solid var(--line);padding-top:12px}
+.result div{display:flex;flex-direction:column}
+.result strong{font-family:var(--display);font-size:32px;font-variant-numeric:tabular-nums}
+.result small{color:var(--muted);font-size:12px;font-family:var(--mono);text-transform:uppercase;letter-spacing:.06em}
+.bar{height:10px;background:var(--line);position:relative}
+.bar i{position:absolute;inset:0 auto 0 0;background:var(--accent)}
+.compare{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+.compare th,.compare td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right}
+.compare th:first-child,.compare td:first-child{text-align:left}
+.compare th{font-family:var(--mono);font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:500}
+.compare tr.win td{color:var(--good);font-weight:600}
+.scroll{overflow-x:auto}
+/* pipeline */
+.pipe{display:flex;flex-direction:column;gap:0;border:1px solid var(--line);background:var(--paper)}
+.stage{display:grid;grid-template-columns:150px minmax(0,1fr) 140px;gap:16px;padding:16px 18px;border-bottom:1px solid var(--line);align-items:start}
+.stage:last-child{border-bottom:0}
+.stage .k{font-family:var(--mono);font-size:12px;color:var(--accent);letter-spacing:.06em;text-transform:uppercase}
+.stage .c{font-family:var(--mono);font-size:12px;color:var(--muted);text-align:right}
+.stage p{font-size:15px}
+@media (max-width:700px){.stage{grid-template-columns:1fr}.stage .c{text-align:left}}
+ul{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;max-width:70ch}
+.note{border-left:3px solid var(--accent);padding:4px 0 4px 14px;color:var(--muted);font-size:15px}
+footer{font-family:var(--mono);font-size:12px;color:var(--muted);border-top:1px solid var(--line);padding-top:14px}
+dialog{border:0;padding:0;max-width:96vw;max-height:94vh;background:#fff}
+dialog img{display:block;max-width:96vw;max-height:94vh}
+dialog::backdrop{background:rgba(0,0,0,.75)}
+@media (prefers-reduced-motion:no-preference){.bar i{transition:width .2s}}
+</style>
+
+</head>
+<body>
+<div class="wrap">
+
+<header style="display:flex;flex-direction:column;gap:14px">
+  <div class="eyebrow">Blueprint Hack · Langfuse × Kuro · Berlin, 1 Dec 2026 · live test from 21:00</div>
+  <h1>Read the legend. <span class="accent">Count the symbols.</span></h1>
+  <p class="lede">The server hands your client one construction drawing as a PDF. Nothing else. Your <code>solve()</code> has to find the legend, work out which symbols it lists, and return a count for each one.</p>
+</header>
+
+<section>
+  <div class="eyebrow">How a drawing flows</div>
+  <div class="steps">
+    <div class="step"><b>GET /jobs</b><h3>PDF arrives</h3><p>Plus a <code>request_id</code>. The clock starts now, on the server.</p></div>
+    <div class="step"><b>solve(pdf)</b><h3>Legend → names</h3><p>One key per legend entry, under the legend's word. Case doesn't matter.</p></div>
+    <div class="step"><b>solve(pdf)</b><h3>Count on the plan</h3><p>Model calls tagged with the <code>request_id</code> count toward this drawing's cost.</p></div>
+    <div class="step"><b>POST /answer</b><h3>Clock stops</h3><p><code>{"counts":{"socket":14,…}}</code>. Over 5 min or malformed: 0% on the whole drawing.</p></div>
+  </div>
+  <p class="note">Keep the client online: heartbeats every 5 s, offline after 15 s, and offline teams get no drawings. A restart mid-solve loses that drawing.</p>
+</section>
+
+<section>
+  <div class="eyebrow">The training set · 3 sheets, true counts known</div>
+  <h2>Each sheet adds a new trap</h2>
+  <p>The five evaluation drawings get harder: more and smaller symbols, near-identical symbols, symbols inside symbols, legend text drawn as outlines, broken lines, and a picture-only sheet. Click a sheet to enlarge it.</p>
+
+  <div class="plate">
+    <img src="img/plan-1.jpg" alt="Plan 1: small house with garden, legend top right with socket, switch, light" data-zoom>
+    <div class="side">
+      <div class="tb"><span>Sheet</span><span>KL-T-01 · 1:80</span><span>Subject</span><span>Bungalow with garden</span><span>PDF</span><span>Vector, real text, 17 layers</span></div>
+      <table class="counts"><tr><td>socket</td><td>12</td></tr><tr><td>switch</td><td>6</td></tr><tr><td>light</td><td>7</td></tr></table>
+      <div class="traps"><span class="chip">legend titled LEGEND</span><span class="chip">trees &amp; stars as noise</span><span class="chip">rotated symbols</span></div>
+    </div>
+  </div>
+
+  <div class="plate">
+    <img src="img/plan-2.jpg" alt="Plan 2: office floor in colour, scope boundary around the north wing, legend titled SYMBOLS" data-zoom>
+    <div class="side">
+      <div class="tb"><span>Sheet</span><span>KL-T-02 · 1:100</span><span>Subject</span><span>Office floor, colour</span><span>PDF</span><span>One raster image. No vectors, no text</span></div>
+      <table class="counts"><tr><td>socket</td><td>13</td></tr><tr><td>double-socket</td><td>7</td></tr><tr><td>switch</td><td>7</td></tr><tr><td>light</td><td>9</td></tr><tr><td>data</td><td>9</td></tr><tr><td>smoke-detector</td><td>6</td></tr><tr><td>door</td><td>5</td></tr></table>
+      <div class="traps"><span class="chip">SCOPE: north wing only</span><span class="chip">socket vs double-socket</span><span class="chip">doors count</span><span class="chip">legend titled SYMBOLS</span><span class="chip">needs OCR/vision</span></div>
+    </div>
+  </div>
+
+  <div class="plate">
+    <img src="img/plan-3.jpg" alt="Plan 3: workshop with untitled legend on the left, multipliers, WP sockets, demolished items" data-zoom>
+    <div class="side">
+      <div class="tb"><span>Sheet</span><span>KL-T-03 · 1:130</span><span>Subject</span><span>Workshop conversion</span><span>PDF</span><span>Vector, broken lines, 21 layers, E-FUTR off</span></div>
+      <table class="counts"><tr><td>socket</td><td>9</td></tr><tr><td>socket-wp</td><td>5</td></tr><tr><td>double-socket</td><td>12</td></tr><tr><td>switch</td><td>7</td></tr><tr><td>two-way-switch</td><td>5</td></tr><tr><td>light</td><td>21</td></tr><tr><td>emergency-light</td><td>6</td></tr><tr><td>extinguisher</td><td>4</td></tr><tr><td>call-point</td><td>3</td></tr><tr><td>sprinkler</td><td>0</td></tr><tr><td>door</td><td>4</td></tr><tr><td>window</td><td>16</td></tr></table>
+      <div class="traps"><span class="chip">untitled legend</span><span class="chip">4x / 3x / 2x multipliers</span><span class="chip">WP → socket-wp</span><span class="chip">demolished: dashed + struck</span><span class="chip">hidden layer E-FUTR</span><span class="chip">sprinkler = 0</span><span class="chip">RC columns look like call-points</span></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="eyebrow">Scoring · two prizes, one submission</div>
+  <h2>Accuracy, then a rank-based discount</h2>
+  <div class="grid2">
+    <div class="panel">
+      <h3>Prize 1 · Most Accurate</h3>
+      <p>Per symbol per drawing: <code>max(0, 1 − |guess − true| / true)</code>. 8 of 10 is 80%, 13 of 10 is 70%. A legend symbol you omit counts as 0. A count above 0 for a symbol that isn't in the legend scores 0%. Ties go to more exact counts.</p>
+      <p class="note">Small counts are fragile: off by one on call-point (3) costs 33 points on that symbol. Off by one on light (21) costs 5.</p>
+    </div>
+    <div class="panel">
+      <h3>Prize 2 · Best All-Rounder</h3>
+      <div class="formula">A × (½ + ¼·S + ¼·C)</div>
+      <p>S and C are <b>ranks</b> among all teams, spaced evenly from 1 (fastest / cheapest) to 0 (slowest / priciest), using average time and average model cost per drawing. Margins don't matter, only ordering does.</p>
+    </div>
+  </div>
+
+  <div class="grid2">
+    <div class="panel calc">
+      <h3>Try it</h3>
+      <label for="a">Accuracy A <input id="a" type="range" min="0" max="100" value="88"><output id="ao">88%</output></label>
+      <label for="n">Teams <input id="n" type="range" min="2" max="40" value="20"><output id="no">20</output></label>
+      <label for="sr">Speed rank <input id="sr" type="range" min="1" max="20" value="1"><output id="sro">1</output></label>
+      <label for="cr">Cost rank <input id="cr" type="range" min="1" max="20" value="1"><output id="cro">1</output></label>
+      <div class="result">
+        <div><small>Composite</small><strong id="comp">88.0</strong></div>
+        <div><small>S</small><strong id="s">1.00</strong></div>
+        <div><small>C</small><strong id="c">1.00</strong></div>
+      </div>
+      <div class="bar" aria-hidden="true"><i id="cbar" style="width:88%"></i></div>
+      <p style="font-size:13px;color:var(--muted)">Each rank step is worth <span id="step" class="mono">1.2</span> composite points at this accuracy.</p>
+    </div>
+    <div class="panel">
+      <h3>What the formula rewards</h3>
+      <div class="scroll"><table class="compare">
+        <tr><th>Approach</th><th>A</th><th>Speed</th><th>Cost</th><th>Composite</th></tr>
+        <tr class="win"><td>Geometry-first, $0, &lt;2 s</td><td>90</td><td>1st</td><td>1st</td><td>90.0</td></tr>
+        <tr><td>Geometry + cheap model on doubts</td><td>95</td><td>4th</td><td>5th</td><td>86.3</td></tr>
+        <tr><td>Big vision model, tiled</td><td>97</td><td>18th</td><td>19th</td><td>52.3</td></tr>
+        <tr><td>Big model, single shot</td><td>70</td><td>8th</td><td>10th</td><td>55.3</td></tr>
+      </table></div>
+      <p style="font-size:13px;color:var(--muted)">Illustrative, 20 teams. Being both slowest and priciest halves your accuracy.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="eyebrow">Strategy</div>
+  <h2>Chunk, propose, classify against the legend, escalate only the doubts</h2>
+  <p>Chunking plus a classifier is the right shape, with one twist: the classes change on every drawing. A classifier trained on fixed labels won't transfer. The legend is the training set, so classify each candidate by its similarity to that drawing's own legend crops, with a <i>none</i> class for furniture, trees and grid bubbles. A small decision model on top routes each drawing and each candidate to the cheapest path that is sure enough.</p>
+
+  <div class="pipe">
+    <div class="stage"><div class="k">0 · Route</div><p>Inspect the PDF. Vector paths and real text (plan 1, 3) or a single raster (plan 2)? Text real or outlined? Respect layer visibility: render and extract only what is switched on.</p><div class="c">pymupdf · ms · $0</div></div>
+    <div class="stage"><div class="k">1 · Legend</div><p>Find the legend block: a box of rows with a small glyph on the left and a word on the right. Titles vary (LEGEND, SYMBOLS, none), and a sheet can have two. Crop each glyph as a prototype. Read the names from the text layer. Only if the text is outlined, send just the legend crop to a small vision model.</p><div class="c">$0 · or 1 cheap call</div></div>
+    <div class="stage"><div class="k">2 · Chunk</div><p>Mask out the legend, title block and notes. Detect the scope boundary (heavy dashed + "SCOPE") and clip to it. Tile the plan with overlap and dedupe hits at the seams by centroid.</p><div class="c">OpenCV · ms</div></div>
+    <div class="stage"><div class="k">3 · Propose</div><p>Candidate blobs: connected components on the render, or clustered vector paths. Close small gaps first so broken lines (plan 3) join up.</p><div class="c">morph close + CC</div></div>
+    <div class="stage"><div class="k">4 · Classify</div><p>Compare each candidate to every legend prototype under 8 rotations/mirrors and a few scales: normalized template score, Hu moments or a small local embedding (CLIP/DINO). Nearest prototype above threshold wins, otherwise <i>none</i>. The most specific match wins: double-socket beats socket, a circle-in-square beats both parts.</p><div class="c">local · $0</div></div>
+    <div class="stage"><div class="k">5 · Modifiers</div><p>Read text next to each hit: <code>3x</code> multiplies, <code>WP</code> turns socket into socket-wp. Drop hits that are dashed and struck through (demolished). Doors = leaf plus swing arc; windows = glazed gaps in outside walls.</p><div class="c">text layer / OCR</div></div>
+    <div class="stage"><div class="k">6 · Decide</div><p>Margin between best and second-best prototype decides. Confident → accept. Ambiguous → batch those crops into one call to the cheapest vision model, as a multiple-choice question over the legend names. Always return every legend key, including 0s.</p><div class="c">0–1 calls / drawing</div></div>
+  </div>
+
+  <div class="grid2">
+    <div class="panel">
+      <h3>Why not just tile into a big VLM</h3>
+      <ul>
+        <li>VLMs are weak at counting more than about 8 similar items, and tile seams double-count.</li>
+        <li>Every tile is a call: slow and expensive, so both ranks sink at once.</li>
+        <li>Better use: a VLM answers "which legend symbol is this crop?", which it does well, on the few crops geometry can't settle.</li>
+      </ul>
+    </div>
+    <div class="panel">
+      <h3>Tonight's order of work</h3>
+      <ul>
+        <li>Write a local scorer with the exact formula over the three plans. Every change gets a number.</li>
+        <li>Get plan 1 to 100% with geometry only. Then plan 3 (multipliers, demolished, layers). Then plan 2 (raster path).</li>
+        <li>Make your own hard cases: re-render plan 1 with outlined text, rasterise plan 3, rotate symbols.</li>
+        <li>Don't rely on layer names like <code>E-POWR</code> or <code>X-DEMO</code>. Fine as a training hint, but the eval sheets may not have them.</li>
+        <li>Coding tools spend the same gateway budget as your solution.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<footer>Source: github.com/kuro-technology/hackathon-starter · team fork enismustafaj/hackathon-starter · sheets rendered from dataset/plan-*.pdf with visible layers only</footer>
+</div>
+
+<dialog id="zoom"><img alt="Enlarged drawing"></dialog>
+
+<script>
+(function(){
+  const $=id=>document.getElementById(id);
+  const a=$('a'),n=$('n'),sr=$('sr'),cr=$('cr');
+  function rankVal(r,N){return N<=1?1:(N-r)/(N-1)}
+  function upd(){
+    const N=+n.value; sr.max=N; cr.max=N;
+    if(+sr.value>N) sr.value=N; if(+cr.value>N) cr.value=N;
+    const A=+a.value, S=rankVal(+sr.value,N), C=rankVal(+cr.value,N);
+    const comp=A*(0.5+0.25*S+0.25*C);
+    $('ao').textContent=A+'%'; $('no').textContent=N; $('sro').textContent=sr.value; $('cro').textContent=cr.value;
+    $('comp').textContent=comp.toFixed(1); $('s').textContent=S.toFixed(2); $('c').textContent=C.toFixed(2);
+    $('cbar').style.width=comp+'%'; $('step').textContent=(A/(4*(N-1))).toFixed(1);
+  }
+  [a,n,sr,cr].forEach(e=>e.addEventListener('input',upd)); upd();
+  const dlg=$('zoom'), zi=dlg.querySelector('img');
+  document.querySelectorAll('[data-zoom]').forEach(img=>img.addEventListener('click',()=>{zi.src=img.src;dlg.showModal()}));
+  dlg.addEventListener('click',()=>dlg.close());
+})();
+</script>
+
+</body>
+</html>

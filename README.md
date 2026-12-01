@@ -8,6 +8,8 @@ During the evaluation, the hackathon server sends your client a drawing. Your cl
 
 You get the drawing and nothing else: no list of symbols to look for. Working that out is part of the challenge.
 
+> 🗺️ **Team brief:** the challenge, the training drawings and their traps, a scoring calculator and our strategy are in [`docs/brief/index.html`](docs/brief/index.html). Open it in a browser.
+
 ## 📁 What's in here
 
 | folder | what it is |
